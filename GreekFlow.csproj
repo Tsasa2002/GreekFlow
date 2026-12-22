@@ -14,8 +14,8 @@
     <Authors>Efstathios Tsasakos</Authors>
     <Company>Efstathios Tsasakos</Company>
     <Copyright>Copyright (c) 2026 Efstathios Tsasakos. Licensed Under GPLv3.</Copyright>
-    <Version>1.0.1.0</Version>
-    <FileVersion>1.0.1.0</FileVersion>
+    <Version>1.0.3.0</Version>
+    <FileVersion>1.0.3.0</FileVersion>
   </PropertyGroup>
     
   <ItemGroup>
