@@ -4,11 +4,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// GreekFlow - Real-time Greeklish-to-Greek typing assistant
-// Copyright (C) 2026 Efstathios Tsasakos
-// Licensed under the GNU General Public License v3.0 (GPLv3)
-// Αυτό το πρόγραμμα γράφτηκε από τον Ευστάθιο Τσασάκο στις 12-12-2026
-
 namespace GreekFlow
 {
     public class StatusOverlay : Form

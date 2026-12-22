@@ -5,12 +5,10 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using Microsoft.Win32; // Προσθήκη Προγράμματος στο Startup των Windows
+using Microsoft.Win32; 
+using System.Diagnostics;
 
-// GreekFlow - Real-time Greeklish-to-Greek typing assistant
-// Copyright (C) 2026 Efstathios Tsasakos
-// Licensed under the GNU General Public License v3.0 (GPLv3)
-// Αυτό το πρόγραμμα γράφτηκε από τον Ευστάθιο Τσασάκο στις 12-12-2026
+// Αυτό το πρόγραμμα γράφτηκε από τον Ευστάθιο Τσασάκο στις 12-12-2026 (και ενημερώθηκε στις 22-12-2026 για την έκδοση 1.0.3)
 
 namespace GreekFlow
 {
@@ -26,8 +24,13 @@ namespace GreekFlow
 
         public TrayManager(bool initialState, string copyrightText)
         {
+            // 1. Φόρτωση του app.ico από τα Embedded Resources (σε 64x64 για κρυστάλλινα παράθυρα)
             iconOn = LoadEmbeddedIcon();
+
+            // 2. Δημιουργία ασπρόμαυρης & ημιδιαφανούς έκδοσης για το OFF
             iconOff = CreateDisabledIcon(iconOn);
+
+            // 3. Αρχικοποίηση του NotifyIcon
             notifyIcon = new NotifyIcon
             {
                 Icon = initialState ? iconOn : iconOff,
@@ -59,6 +62,34 @@ namespace GreekFlow
                 ShowCustomDialog("About GreekFlow", aboutText, iconOn);
             });
 
+            ToolStripMenuItem customRulesMenu = new ToolStripMenuItem("Custom Rules");
+
+            ToolStripMenuItem editExceptionsItem = new ToolStripMenuItem("Edit Custom Exceptions...", null, (s, e) =>
+            {
+                string path = Path.Combine(AppContext.BaseDirectory, "custom_exceptions.txt");
+                Program.LoadCustomUserFiles(); // Βεβαιώνεται ότι υπάρχει το αρχείο
+                Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+            });
+
+            ToolStripMenuItem editMappingsItem = new ToolStripMenuItem("Edit Custom Mappings...", null, (s, e) =>
+            {
+                string path = Path.Combine(AppContext.BaseDirectory, "custom_map.txt");
+                Program.LoadCustomUserFiles(); // Βεβαιώνεται ότι υπάρχει το αρχείο
+                Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+            });
+
+            ToolStripMenuItem reloadRulesItem = new ToolStripMenuItem("Reload Custom Rules", null, (s, e) =>
+            {
+                Program.LoadCustomUserFiles();
+                ShowCustomDialog("Custom Rules Reloaded", "Your custom exceptions and character mappings have been reloaded successfully!", iconOn);
+            });
+
+            customRulesMenu.DropDownItems.Add(editExceptionsItem);
+            customRulesMenu.DropDownItems.Add(editMappingsItem);
+            customRulesMenu.DropDownItems.Add(new ToolStripSeparator());
+            customRulesMenu.DropDownItems.Add(reloadRulesItem);
+
+
             ToolStripMenuItem exitMenuItem = new ToolStripMenuItem("Exit", null, (s, e) =>
             {
                 Application.Exit();
@@ -67,6 +98,7 @@ namespace GreekFlow
             contextMenu.Items.Add(_toggleMenuItem);
             contextMenu.Items.Add(new ToolStripSeparator());
             contextMenu.Items.Add(_startupMenuItem);
+            contextMenu.Items.Add(customRulesMenu);
             contextMenu.Items.Add(aboutMenuItem);
             contextMenu.Items.Add(new ToolStripSeparator());
             contextMenu.Items.Add(exitMenuItem);

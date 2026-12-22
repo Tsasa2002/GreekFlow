@@ -9,17 +9,13 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-// GreekFlow - Real-time Greeklish-to-Greek typing assistant
-// Copyright (C) 2026 Efstathios Tsasakos
-// Licensed under the GNU General Public License v3.0 (GPLv3)
-// Αυτό το πρόγραμμα γράφτηκε από τον Ευστάθιο Τσασάκο στις 12-12-2026
+// Αυτό το πρόγραμμα γράφτηκε από τον Ευστάθιο Τσασάκο στις 12-12-2026 (και ενημερώθηκε στις 22-12-2026 για την έκδοση 1.0.3)
 
 namespace GreekFlow
 {
     static class Program
     {
-        public const string COPYRIGHT_NOTICE = "GreekFlow v1.0.1 - Copyright © 2026 Efstathios Tsasakos.\nLicensed Under GPLv3.";
-
+        public const string COPYRIGHT_NOTICE = "GreekFlow v1.0.3 - Copyright © 2026 Efstathios Tsasakos.\nAll Rights Reserved.";
         private const int WH_KEYBOARD_LL = 13;
         private const int WM_KEYDOWN = 0x0100;
 
@@ -30,12 +26,18 @@ namespace GreekFlow
         private static bool _isEnabled = true;
         private static bool _isInjecting = false;
         private static StringBuilder _currentWord = new StringBuilder();
+        private static string? _lastConvertedGreek = null;
+        private static int _backspacesAfterConversion = 0;
 
         private static StatusOverlay? _overlay;
         private static TrayManager? _trayManager;
 
         private static HashSet<string> _englishWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static Dictionary<string, string> _greekDictionary = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private static HashSet<string> _customExceptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static Dictionary<string, string> _customCharMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static Dictionary<string, string> _unaccentedGreekDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         [STAThread]
         static void Main()
@@ -44,6 +46,7 @@ namespace GreekFlow
             Application.SetCompatibleTextRenderingDefault(false);
 
             LoadEmbeddedDictionaries();
+            LoadCustomUserFiles();
 
             _overlay = new StatusOverlay();
             _trayManager = new TrayManager(_isEnabled, COPYRIGHT_NOTICE);
@@ -59,7 +62,8 @@ namespace GreekFlow
             "1. Set your Windows keyboard to English (US) and type Greeklish as usual.\n" +
             "2. Press Space, Enter, or punctuation to convert words into accented Greek.\n" +
             "3. Common English terms (e.g., email, meeting, Google) are automatically preserved.\n" +
-            "4. Capitalize proper names (e.g., Maria, Stathi) for accurate accent placement.\n\n" +
+            "4. Capitalize proper names (e.g., Maria, Stathi) for accurate accent placement.\n" +
+            "5. Right-Click on Tray Icon to set your own Custom Rules - exceptions and character mappings.\n\n" +
             "CONTROLS:\n" +
             "• Shift + Space : Toggle ON / OFF\n" +
             "• Alt + Shift : Switch to Greek (auto-pauses GreekFlow)\n" +
@@ -77,6 +81,7 @@ namespace GreekFlow
             UnhookWindowsHookEx(_hookID);
             _trayManager.Dispose();
         }
+       
         private static void WriteDiagnosticLog(string message)
         {
             try
@@ -208,12 +213,13 @@ namespace GreekFlow
                         {
                             _englishWords.Add(word);
                         }
+                        
                     }
                 }
             }
 
                         string[] coreGreekWords = {
-                "το", "τα", "τη", "την", "της", "του", "τον", "των", "τους", "τις", "οι", "ο", "η",
+                "το", "τα", "τη", "την", "της", "του", "τον", "των", "τους", "τις", "ο", "η", "οι", "λέξη",
                 "ένα", "ένας", "μία", "μια", "έναν", "ενός", "μιας",
                 "εγώ", "εσύ", "αυτός", "αυτή", "αυτό", "εμείς", "εσείς", "αυτοί", "αυτές", "αυτά",
                 "μου", "σου", "μας", "σας", "με", "σε", "τον",
@@ -257,6 +263,7 @@ namespace GreekFlow
 
             using (Stream? stream = assembly.GetManifestResourceStream("GreekFlow.el.txt"))
             {
+                
                 if (stream != null)
                 {
                     using StreamReader reader = new StreamReader(stream, Encoding.UTF8);
@@ -267,12 +274,19 @@ namespace GreekFlow
                         if (word.Length < 2 || !char.IsLetter(word[0])) continue;
 
                         if (char.IsUpper(word[0])) continue;
-
+                        
                         string phoneticKey = ToPhoneticKey(word);
                         if (!_greekDictionary.ContainsKey(phoneticKey))
                         {
                             _greekDictionary[phoneticKey] = word;
                         }
+
+                        string exactUnaccented = RemoveDiacritics(word).ToLower();
+                        if (!_unaccentedGreekDict.ContainsKey(exactUnaccented) && exactUnaccented != word.ToLower())
+                        {
+                            _unaccentedGreekDict[exactUnaccented] = word;
+                        }
+
                     }
                 }
             }
@@ -306,6 +320,46 @@ namespace GreekFlow
                 );
             }
         }
+        public static void LoadCustomUserFiles()
+        {
+            _customExceptions.Clear();
+            _customCharMap.Clear();
+
+            string baseDir = AppContext.BaseDirectory;
+            string exceptionsPath = Path.Combine(baseDir, "custom_exceptions.txt");
+            string mapPath = Path.Combine(baseDir, "custom_map.txt");
+
+            // 1. Custom Exceptions (Αγγλικά / Όροι που μένουν ανέπαφοι)
+            if (!File.Exists(exceptionsPath))
+            {
+                File.WriteAllText(exceptionsPath, "# Προσθέστε αγγλικές λέξεις (μία ανά γραμμή χωρίς το #) που ΔΕΝ θέλετε να μετατρέπονται. Για εφαρμογή των αλλαγών, πατήστε το Reload Custom Rules:\n# ΠΑΡΑΔΕΙΓΜΑ : schweppes\n", Encoding.UTF8);
+            }
+            foreach (var line in File.ReadAllLines(exceptionsPath, Encoding.UTF8))
+            {
+                string trimmed = line.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#")) continue;
+                _customExceptions.Add(trimmed);
+            }
+
+            // 2. Custom Character Mappings (π.χ. h=η ή v=ω)
+            if (!File.Exists(mapPath))
+            {
+                File.WriteAllText(mapPath, "# Προσθέστε δικές σας αντιστοιχίσεις χαρακτήρων (π.χ. h=η):\n", Encoding.UTF8);
+            }
+            foreach (var line in File.ReadAllLines(mapPath, Encoding.UTF8))
+            {
+                string trimmed = line.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#") || !trimmed.Contains('=')) continue;
+                var parts = trimmed.Split('=', 2);
+                string key = parts[0].Trim().ToLower();
+                string val = parts[1].Trim().ToLower();
+                if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(val))
+                {
+                    _customCharMap[key] = val;
+                }
+            }
+        }
+
 
         private static void ToggleAppState()
         {
@@ -351,49 +405,119 @@ namespace GreekFlow
                         string typed = _currentWord.ToString();
                         _currentWord.Clear();
 
-                        if (TryProcessAndReplace(typed, key == Keys.Enter, isPunctuation))
+                        // Έλεγχος αν διορθώνουμε την κατάληξη της προηγούμενης λέξης μετά από Backspace
+                        if (_lastConvertedGreek != null && _backspacesAfterConversion > 0)
+                        {
+                            int charsDeletedFromWord = _backspacesAfterConversion - 1;
+                            int remainingLength = _lastConvertedGreek.Length - charsDeletedFromWord;
+
+                            if (remainingLength > 0 && remainingLength <= _lastConvertedGreek.Length)
+                            {
+                                string greekPrefix = _lastConvertedGreek.Substring(0, remainingLength);
+                                string combinedWord = greekPrefix + typed;
+                                int totalCharsOnScreen = remainingLength + typed.Length;
+
+                                _lastConvertedGreek = null;
+                                _backspacesAfterConversion = 0;
+
+                                if (TryProcessAndReplace(combinedWord, key == Keys.Enter, totalCharsOnScreen, isPunctuation))
+                                {
+                                    if (isSpaceOrEnter)
+                                        return (IntPtr)1;
+                                }
+                                else
+                                {
+                                    return CallNextHookEx(_hookID, nCode, wParam, lParam);
+                                }
+                            }
+                        }
+
+                        _lastConvertedGreek = null;
+                        _backspacesAfterConversion = 0;
+
+                        if (TryProcessAndReplace(typed, key == Keys.Enter, typed.Length, isPunctuation))
                         {
                             if (isSpaceOrEnter)
                                 return (IntPtr)1;
                         }
                     }
+                    else
+                    {
+                        _lastConvertedGreek = null;
+                        _backspacesAfterConversion = 0;
+                    }
                 }
-                else if (key == Keys.Back && _currentWord.Length > 0)
+                else if (key == Keys.Back)
                 {
-                    _currentWord.Length--;
+                    if (_currentWord.Length > 0)
+                    {
+                        _currentWord.Length--;
+                    }
+                    else if (_lastConvertedGreek != null)
+                    {
+                        _backspacesAfterConversion++;
+                        if (_backspacesAfterConversion > _lastConvertedGreek.Length + 1)
+                        {
+                            _lastConvertedGreek = null;
+                            _backspacesAfterConversion = 0;
+                        }
+                    }
                 }
                 else if ((key >= Keys.A && key <= Keys.Z) || (key >= Keys.D0 && key <= Keys.D9 && !shiftPressed))
                 {
+                    
+                    if (_backspacesAfterConversion == 0)
+                    {
+                        _lastConvertedGreek = null;
+                    }
+
                     char c = (char)vkCode;
                     _currentWord.Append(isUpperCase ? char.ToUpper(c) : char.ToLower(c));
                 }
                 else if (key != Keys.LShiftKey && key != Keys.RShiftKey && key != Keys.ShiftKey && key != Keys.Capital)
                 {
                     _currentWord.Clear();
+                    _lastConvertedGreek = null;
+                    _backspacesAfterConversion = 0;
                 }
+
             }
 
             return CallNextHookEx(_hookID, nCode, wParam, lParam);
         }
 
 
-        private static bool TryProcessAndReplace(string word, bool isEnter, bool isPunctuation = false)
+        private static bool TryProcessAndReplace(string word, bool isEnter, int charsToErase, bool isPunctuation = false)
         {
-
+            if (_customExceptions.Contains(word)) return false;
             bool startsWithUpper = char.IsUpper(word[0]);
             string lower = word.ToLower();
-            if (lower is "th" or "thn" or "ths" or "thw")
+            string lowerWord = word.ToLower(); // Αν ο χρήστης έγραψε με ελληνικό πληκτρολόγιο (π.χ. "καλημερα")
+            if (_unaccentedGreekDict.TryGetValue(lowerWord, out string? accentedGreek))
+            {
+                accentedGreek = ApplyCasing(word, accentedGreek);
+                InstantReplace(charsToErase, accentedGreek, isEnter, isPunctuation);
+                _lastConvertedGreek = accentedGreek;
+                _backspacesAfterConversion = 0;
+                return true;
+            }
+
+            if (lower is "th" or "thn" or "ths" or "thw" or "oi")
             {
                 string exact = lower switch
                 {
                     "th" => "τη",
                     "thn" => "την",
-                    _ => "της"
+                    "ths" => "της",
+                    "thw" => "της",
+                    "oi" => "οι",
                 };
                 exact = ApplyCasing(word, exact);
-                
-                InstantReplace(word.Length, exact, isEnter, isPunctuation);
+                InstantReplace(charsToErase, exact, isEnter, isPunctuation);
+                _lastConvertedGreek = exact;
+                _backspacesAfterConversion = 0;
                 return true;
+
             }
 
             if (startsWithUpper)
@@ -404,7 +528,9 @@ namespace GreekFlow
                     if (_greekNames.TryGetValue(phoneticKey, out string? correctedName))
                     {
                         correctedName = ApplyCasing(word, correctedName);
-                        InstantReplace(word.Length, correctedName, isEnter, isPunctuation);
+                        InstantReplace(charsToErase, correctedName, isEnter, isPunctuation);
+                        _lastConvertedGreek = correctedName;
+                        _backspacesAfterConversion = 0;
                         return true;
                     }
                 }
@@ -428,6 +554,7 @@ namespace GreekFlow
                 if (_greekDictionary.TryGetValue(phoneticKey, out string? correctedGreek))
                 {
                     correctedGreek = ApplyCasing(word, correctedGreek);
+                    _lastConvertedGreek = correctedGreek;
                     InstantReplace(word.Length, correctedGreek, isEnter, isPunctuation);
                     return true;
                 }
@@ -461,9 +588,9 @@ namespace GreekFlow
 
         private static string RemoveDiacritics(string text)
         {
-            var normalized = text.Normalize(NormalizationForm.FormD);
-            var sb = new StringBuilder();
-            foreach (var c in normalized)
+            string normalized = text.Normalize(NormalizationForm.FormD);
+            StringBuilder sb = new StringBuilder(normalized.Length);
+            foreach (char c in normalized)
             {
                 if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
                     sb.Append(c);
@@ -553,7 +680,30 @@ namespace GreekFlow
 
             int lenBefore = current.Length;
 
-                     if (index + 1 < input.Length)
+            // 1. Custom Mappings του χρήστη (υπερισχύουν όλων των κανόνων)
+            foreach (var kvp in _customCharMap)
+            {
+                if (input.Substring(index).StartsWith(kvp.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    current.Append(kvp.Value);
+                    GenerateRecursive(input, index + kvp.Key.Length, current, results);
+                    current.Length = lenBefore;
+                    return;
+                }
+            }
+
+            // 2. Αν ο χαρακτήρας είναι ήδη Ελληνικός (π.χ. από διόρθωση Backspace "γράφ" + "w")
+            char ch = input[index];
+            if ((ch >= 'Α' && ch <= 'ώ') || ch == 'ς')
+            {
+                current.Append(ch);
+                GenerateRecursive(input, index + 1, current, results);
+                current.Length = lenBefore;
+                return;
+            }
+
+            // 3. Δίψηφα
+            if (index + 1 < input.Length)
             {
                 string two = input.Substring(index, 2);
                 switch (two)
@@ -596,6 +746,7 @@ namespace GreekFlow
                 }
             }
 
+            // 4. Μονοί χαρακτήρες
             char c = input[index];
             switch (c)
             {
@@ -663,6 +814,7 @@ namespace GreekFlow
                     break;
             }
         }
+
         private static string ToPhoneticKey(string greekWord)
         {
             string normalized = greekWord.Normalize(NormalizationForm.FormD);
@@ -876,7 +1028,7 @@ namespace GreekFlow
             IntPtr hkl = GetKeyboardLayout(threadId);
             int langId = (int)hkl & 0xFFFF;
 
-            return langId == 0x0409;
+            return langId == 0x0409 || langId == 0x0408;
         }
 
         #endregion
